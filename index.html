@@ -443,10 +443,13 @@ const fmtHora = h => {
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function fetchSheet() {
-  const base = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`;
+  const gviz = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=0`;
   const urls = [
-    `${base}&sheet=${encodeURIComponent(SHEET_NAME)}&t=${Date.now()}`,
-    `${base}&gid=0&t=${Date.now()}`,
+    // export = cuadrícula tal cual, sin auto-detección de encabezados (preferido)
+    `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=0&t=${Date.now()}`,
+    // respaldos vía gviz, forzando 0 filas de encabezado
+    `${gviz}&sheet=${encodeURIComponent(SHEET_NAME)}&t=${Date.now()}`,
+    `${gviz}&gid=0&t=${Date.now()}`,
   ];
   let lastErr = null;
   for (const url of urls) {
@@ -455,7 +458,12 @@ async function fetchSheet() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const text = await res.text();
       if (text.trim().startsWith('<')) throw new Error('El sheet no es público o cambió de nombre.');
-      return Papa.parse(text).data;
+      const rows = Papa.parse(text).data;
+      // valida que esta fuente sí traiga la estructura antes de aceptarla
+      const flat = rows.slice(0, 40).map(r => (r || []).slice(0, 12).map(c => String(c ?? '').trim().toUpperCase()));
+      const has = label => flat.some(r => r.includes(label));
+      if (!has('JUGADOR') || !has('LOCAL')) throw new Error('Esta fuente no trae la estructura de la matriz.');
+      return rows;
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('No se pudo leer el sheet.');

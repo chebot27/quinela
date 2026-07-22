@@ -569,7 +569,10 @@ async function load(showSpinner) {
     DATA = parseQuiniela(rows);
     lastFetch = new Date();
     if (selectedJornada == null || !DATA.jornadas.includes(selectedJornada)) {
-      selectedJornada = DATA.jornadaActual;
+      // Si la jornada actual ya terminó y la siguiente consecutiva ya tiene
+      // partidos capturados, abre esa por default (los partidos por venir).
+      const st = jornadaStatus(DATA);
+      selectedJornada = (st.completa && st.siguiente === st.actual + 1) ? st.siguiente : st.actual;
     }
     $('#loading').style.display = 'none';
     $('#error').style.display = 'none';
@@ -624,13 +627,25 @@ function renderLeader() {
     : `Líder: ${esc(top.nombre)} — ${top.total} pts`);
 }
 
+/* Estado de la jornada actual: ¿terminada? ¿cuál sigue con datos? */
+function jornadaStatus(data) {
+  const j = data.jornadaActual;
+  const ms = data.matches.filter(m => m.jornada === j);
+  const completa = ms.length > 0 && ms.every(m => m.resultado);
+  const siguiente = data.jornadas.find(x => x > j) ?? null;
+  return { actual: j, completa, siguiente };
+}
+
 function renderStats() {
   const i = DATA.info;
+  const st = jornadaStatus(DATA);
   const stat = (k, v, hi) =>
     `<div class="stat${hi ? ' hi' : ''}"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`;
   $('#stats').innerHTML =
     stat('Jugadores', i.jugadores || DATA.players.length) +
-    stat('Jornada en curso', 'J' + DATA.jornadaActual) +
+    (st.completa
+      ? stat('Última jornada · Final ✓', 'J' + st.actual)
+      : stat('Jornada en curso', 'J' + st.actual)) +
     stat('Bolsa por jornada', money(i.premioJornada), true) +
     stat('Pozito final', money(i.pozo), true);
 }

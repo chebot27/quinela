@@ -627,6 +627,17 @@ function renderLeader() {
     : `Líder: ${esc(top.nombre)} — ${top.total} pts`);
 }
 
+/* Orden de la tabla general según la vista seleccionada:
+   por puntos de esa jornada (desempate: total, luego nombre);
+   la vista "todas" ordena por el total del torneo. */
+function standingsOrder(players, view, jActual) {
+  const byTotal = (a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre, 'es');
+  if (view === 'todas') return [...players].sort(byTotal);
+  const j = view === 'actual' ? jActual : view;
+  return [...players].sort((a, b) =>
+    (b.ptsPorJornada[j] ?? 0) - (a.ptsPorJornada[j] ?? 0) || byTotal(a, b));
+}
+
 /* Estado de la jornada actual: ¿terminada? ¿cuál sigue con datos? */
 function jornadaStatus(data) {
   const j = data.jornadaActual;
@@ -682,11 +693,16 @@ function renderStandings() {
   thead += '<th class="num" scope="col">Total</th></tr>';
   $('#standings thead').innerHTML = thead;
 
-  const sorted = [...DATA.players].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre, 'es'));
-  let lastPts = null, lastRank = 0, html = '';
+  // Orden: por los puntos de la jornada seleccionada; solo la vista
+  // "todas" ordena por el total del torneo.
+  const sorted = standingsOrder(DATA.players, standingsView, jActual);
+  const metric = p => standingsView === 'todas' ? p.total
+    : (p.ptsPorJornada[standingsView === 'actual' ? jActual : standingsView] ?? 0);
+  let lastM = null, lastRank = 0, html = '';
   sorted.forEach((p, i) => {
-    const rank = (p.total === lastPts) ? lastRank : i + 1;
-    lastPts = p.total; lastRank = rank;
+    const m = metric(p);
+    const rank = (m === lastM) ? lastRank : i + 1;
+    lastM = m; lastRank = rank;
     const cls = rank <= 3 ? ` class="p${rank}"` : '';
     const medal = rank === 1 ? '<span class="medal">🥇</span>' : rank === 2 ? '<span class="medal">🥈</span>' : rank === 3 ? '<span class="medal">🥉</span>' : '';
     html += `<tr${cls}><td class="rank">${rank}</td><td class="name">${esc(p.nombre)}${medal}</td>`;

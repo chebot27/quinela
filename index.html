@@ -134,6 +134,9 @@
   .match .m-pill{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;padding:3px 8px;border-radius:999px}
   .match .m-pill.final{background:rgba(67,213,124,.15);color:var(--seco)}
   .match .m-pill.pend{background:rgba(237,245,238,.07);color:var(--muted)}
+  .match .m-pill.live{background:rgba(244,94,94,.16);color:#FF8A8A;animation:livepulse 1.8s infinite}
+  .match .score.live{color:#FF8A8A;font-family:'Archivo';font-size:13px;font-weight:600}
+  @keyframes livepulse{0%,100%{opacity:1}50%{opacity:.55}}
   .match .when{font-size:11px;color:var(--muted)}
   .match .teams{display:flex;justify-content:space-between;align-items:center;font-family:'Anton',sans-serif;font-size:19px;letter-spacing:.05em}
   .match .team{display:flex;align-items:center;gap:7px}
@@ -260,6 +263,7 @@
     <div class="sec">
       <h2 id="matches-title">Partidos</h2>
       <div class="rule"></div>
+      <span class="note">Horarios en hora del centro de México 🇲🇽</span>
     </div>
     <div class="matches" id="matches"></div>
     <div id="jornada-payout"></div>
@@ -485,6 +489,30 @@ function parseQuiniela(rows) {
   jornadas.forEach(j => { if (matches.some(m => m.jornada === j && m.resultado)) jornadaActual = j; });
 
   return { matches, players, info, jornadas, jornadaActual };
+}
+
+/* ------------------ Partido en juego ------------------
+   Con la FECHA y HORA del sheet arma la hora de inicio; un partido está
+   "en juego" desde el silbatazo hasta ~2 h después, si no hay resultado. */
+const LIVE_WINDOW_MS = 2 * 60 * 60 * 1000;
+function parseKickoff(fecha, hora) {
+  const f = String(fecha ?? '');
+  const h = String(hora ?? '').match(/(\d{1,2}):(\d{2})/);
+  if (!h) return null;
+  let y, mo, d;
+  let m = f.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);        // 24/07/2026
+  if (m) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else if ((m = f.match(/(\d{4})-(\d{2})-(\d{2})/))) {      // 2026-07-24
+    y = +m[1]; mo = +m[2]; d = +m[3];
+  } else return null;
+  return new Date(y, mo - 1, d, +h[1], +h[2]);
+}
+
+function matchState(m, now = new Date()) {
+  if (m.resultado) return 'final';
+  const k = parseKickoff(m.fecha, m.hora);
+  if (k && now >= k && now - k <= LIVE_WINDOW_MS) return 'live';
+  return 'pend';
 }
 
 /* seco = marcador exacto · mojado = le atinó al ganador/empate */
@@ -788,18 +816,22 @@ function renderJornada() {
   $('#matches-title').textContent = 'Partidos · Jornada ' + j;
 
   $('#matches').innerHTML = ms.map(m => {
-    const pill = m.resultado
-      ? '<span class="m-pill final">Final</span>'
+    const state = matchState(m);
+    const pill = state === 'final' ? '<span class="m-pill final">Final</span>'
+      : state === 'live' ? '<span class="m-pill live">● En juego</span>'
       : '<span class="m-pill pend">Por jugarse</span>';
     const when = `${esc(m.fecha)}${m.hora ? ' · ' + esc(fmtHora(m.hora)) : ''}`;
-    return `<div class="match">` +
+    const score = m.resultado ? `<div class="score">${esc(m.resultado)}</div>`
+      : state === 'live' ? `<div class="score live">En juego</div>`
+      : `<div class="score pend">—</div>`;
+    return `<div class="match${state === 'pend' ? ' pending' : ''}">` +
       `<div class="m-top">${pill}<span class="when">${when}</span></div>` +
       `<div class="teams">` +
       `<span class="team"><span class="tdot" style="background:${teamColor(m.local)}"></span>${esc(m.local)}</span>` +
       `<span class="vs">VS</span>` +
       `<span class="team">${esc(m.visitante)}<span class="tdot" style="background:${teamColor(m.visitante)}"></span></span>` +
       `</div>` +
-      (m.resultado ? `<div class="score">${esc(m.resultado)}</div>` : `<div class="score pend">—</div>`) +
+      score +
       `</div>`;
   }).join('');
 
@@ -928,6 +960,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && lastFetch && Date.now() - lastFetch > CONFIG.REFRESH_MIN * 60000) load(false);
 });
 setInterval(tickUpdated, 30000);
+// Re-dibuja los partidos cada minuto para que "En juego" aparezca y
+// desaparezca solo, sin esperar la recarga de datos.
+setInterval(() => { if (DATA && !document.hidden) renderJornada(); }, 60000);
 load(true);
 
 </script>
